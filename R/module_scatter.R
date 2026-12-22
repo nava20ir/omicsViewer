@@ -189,7 +189,7 @@ plotly_scatter <- function(
     # set.seed(8610)
     fig <- add_trace(fig, x = ~ x, y = ~ y, color = ~ color, colors = cc, symbol = ~ shape, size = ~ size, 
                      sizes = sizeRange, marker = list(sizemode = 'diameter', opacity = mop), type = "scatter", mode = "markers",
-                     text = ~ tlp, hoverinfo = 'text', showlegend = FALSE)
+                     text = ~ tlp, hoverinfo = 'skip', showlegend = FALSE, hovertemplate = NULL)
     if (i1)
       fig <- plotly::layout(
         fig, yaxis = list(title = ylab), xaxis = list( title = xlab, tickvals = unique(round(df$x)), ticktext = unique(df$x.orig) )
