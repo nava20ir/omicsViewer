@@ -92,8 +92,287 @@
 #' @importFrom beeswarm beeswarm
 #' @import plotly
 # function def
+plotly_scatter <- function (x, y, xlab = "", ylab = "ylab", color = "", shape = "", 
+                            size = 10, tooltips = NULL, regressionLine = FALSE, source = "scatterplotlysource", 
+                            sizeRange = c(5, 15), highlight = NULL, highlightName = "Highlighted", 
+                            inSelection = NA, vline = NULL, hline = NULL, rect = NULL, 
+                            drawButtonId = NULL, fixtooltip = FALSE,extra_phenotypes = NULL) 
+{
+  options(stringsAsFactors = FALSE)
+  i1 <- (is.factor(x) || is.character(x) || is.logical(x)) && is.numeric(y)
+  i2 <- (is.factor(y) || is.character(y) || is.logical(y)) && is.numeric(x)
+  i3 <- is.numeric(y) && is.numeric(x)
+  cutnumorchar <- function(x, n = 60, alt = "") {
+    if (is.character(x) || is.factor(x)) {
+      message("too many distinct values, not suitable for color mapping!")
+      v <- alt
+    }
+    else if (is.numeric(x)) {
+      v <- as.character(cut(x, breaks = n, include.lowest = TRUE, dig.lab = 3))
+    }
+    else stop("cutnumorchar: x needs to be one of objects: numeric, character, factor")
+    v
+  }
+  if (length(unique(color)) > 60) color <- cutnumorchar(color, alt = "")
+  if (length(unique(shape)) > 60) shape <- cutnumorchar(shape, alt = "")
+  if (i1) {
+    names(y) <- paste0("Y", seq_along(y))
+    df <- beeswarm(y ~ x, method = 'swarm', corral = "none",cex=2, do.plot = FALSE)
+    spread_factor <- 1.8
+    category_centre <- round(df$x)
+    df$x <- category_centre +
+    spread_factor * (df$x - category_centre)
+    df$index <- fmatch(rownames(df), paste(x, names(y), sep = "."))
+    #tlp <- sprintf("<b>%s: </b>%s<br><b>%s: </b>%s", xlab, df$x.orig, ylab, signif(df$y, digits = 3))
+    tlp <- sprintf("<b>%s: </b>%s", xlab, df$x.orig)
+    ixlab <- table(df$x.orig)
+    ixlab <- structure(paste0(names(ixlab), " (n=", ixlab, ")"), names = names(ixlab))
+    print('ixlab is:')
+    print(ixlab)
+    df$x.orig <- ixlab[df$x.orig]
+  }
 
-plotly_scatter <- function(
+  else if (i2) {
+    names(x) <- paste0("X", seq_along(x))
+    df0 <- beeswarm(x ~ y,method = 'swarm', corral = "none",cex=2 ,do.plot = FALSE)
+    spread_factor <- 1.8
+    category_centre <- round(df0$x)
+    df0$x <- category_centre + spread_factor * (df0$x - category_centre)
+    df <- df0
+    df$x <- df0$y
+    df$y <- df0$x
+    df$index <- fmatch(rownames(df), paste(y, names(x), sep = "."))
+    # tlp <- sprintf("<b>%s: </b>%s<br><b>%s: </b>%s", xlab, signif(df$x, digits = 3), ylab, df$y.orig)
+    tlp <- sprintf("<b>%s: </b>%s", xlab, signif(df$x, digits = 3))
+  }
+  else if (i3) {
+    df <- data.frame(x = x, y = y)
+    df$index <- seq_len(nrow(df))
+    #tlp <- sprintf("<b>%s: </b>%s<br><b>%s: </b>%s", xlab, signif(x, digits = 3), ylab, signif(y, digits = 3))
+    tlp <- sprintf("<b>%s: </b>%s", xlab, signif(x, digits = 3))
+  }
+  else {
+    message("plotly_scatter: Unknown type x and/or y!")
+    return(NULL)
+  }
+  f0 <- function(x, i) {
+    if (length(x) == 1) 
+      x <- rep(x, max(i, na.rm = TRUE))
+    x[i]
+  }
+
+  df$color <- f0(color, i = df$index)
+  df$shape <- f0(shape, i = df$index)
+  df$size <- f0(size, i = df$index)
+  if (!is.null(tooltips)){ 
+    #tlp <- paste0("<b>", tooltips[df$index], "</b><br>", tlp)
+    tlp <- paste0("<b>", tooltips[df$index], "</b>")
+    df$fixed_tlp <- tooltips[df$index]
+    }else{
+      df$fixed_tlp <- tlp
+    }
+
+
+
+
+
+
+
+  df$tlp <- tlp
+  df$shape[is.na(df$shape)] <- "_NA_"
+  df$color[is.na(df$color)] <- "_NA_"
+  df$size[is.na(df$size)] <- min(df$size, na.rm = TRUE)
+  if (!is.null(highlight)) {
+    df$highlight <- FALSE
+    df$highlight[which(df$index %in% highlight)] <- TRUE
+  }
+  df <- df[!(is.na(df$x) | is.na(df$y)), ]
+  df <- df[order(df$x, decreasing = FALSE), ]
+  df$xyid <- paste(df$x, df$y)
+  if (nrow(df) == 0) 
+    return(NULL)
+  cc <- nColors(k = length(unique(df$color)))
+  mop <- NA
+  if (!is.na(inSelection)) {
+    mop <- rep(0.2, nrow(df))
+    mop[inSelection] <- 0.75
+  }
+fig <- plot_ly(data = df, source = source)
+
+
+if (i1 || i2) {
+
+  if (i1) {
+    
+    box_df <- data.frame(
+      category = x,
+      value = y
+    )
+
+   try({
+     if (!extra_phenotypes == '') {
+       conditions <- strsplit(extra_phenotypes, "_vs_")[[1]]
+        extra_cols <- setdiff(conditions, unique(box_df$category))
+     box_df <- rbind(
+     box_df,
+     data.frame(
+     category = extra_cols,
+     value = min(box_df$value, na.rm = TRUE)
+     ))
+     }
+
+    })
+    
+    fig <- add_trace(
+      fig,
+      data = box_df,
+      x = ~category,
+      y = ~value,
+      type = "box",
+
+      boxpoints = FALSE,
+
+      fillcolor = "rgba(150,150,150,0.20)",
+
+      line = list(
+        color = "rgba(120,120,120,0.7)",
+        width = 1
+      ),
+
+      whiskerwidth = 0.5,
+
+      hoverinfo = "skip",
+      showlegend = FALSE
+    )
+  }
+
+    fig <- add_trace(
+      fig,
+      x = ~x,
+      y = ~y,
+      color = ~color,
+      colors = cc,
+      symbol = ~shape,
+      marker = list(
+        size = 8,      # choose desired size
+        opacity = mop
+      ),
+      type = "scatter",
+      mode = "markers",
+      #text = ~tlp,
+      hoverinfo = "skip",
+      hovertemplate = NULL,
+      showlegend = FALSE
+    )
+
+
+
+}
+  else {
+
+    if (fixtooltip) {
+          fig <- add_trace(fig, x = ~x, y = ~y, color = ~color, 
+                     colors = cc, symbol = ~shape, size = ~size, sizes = sizeRange, 
+                     marker = list(sizemode = "diameter", opacity = mop), 
+                     text = ~fixed_tlp, textposition = "top center", hoverinfo = "text", type = "scatter", 
+                     mode = "markers+text", showlegend = FALSE)
+    } else {
+          fig <- add_trace(fig, x = ~x, y = ~y, color = ~color, 
+                     colors = cc, symbol = ~shape, size = ~size, sizes = sizeRange, 
+                     marker = list(sizemode = "diameter", opacity = mop), 
+                     text = ~fixed_tlp, hoverinfo = "text", type = "scatter", 
+                     mode = "markers", showlegend = TRUE)
+    }
+
+    if (regressionLine) {
+      mod <- lm(df$y ~ df$x)
+      prd <- predict(mod, newdata = data.frame(x), interval = "confidence")
+      df <- cbind(df, prd)
+      fig <- add_trace(fig, data = df, type = "scatter", 
+                       mode = "lines", x = ~x, y = ~fit, line = list(color = "rgb(150, 150, 150)", 
+                                                                     width = 1), hoverinfo = "skip", showlegend = FALSE, 
+                       name = "regression<br>line")
+      fig <- add_trace(fig, type = "scatter", mode = "lines", 
+                       x = ~x, y = ~lwr, line = list(color = "transparent", 
+                                                     width = 1), hoverinfo = "skip", showlegend = FALSE)
+      fig <- add_trace(fig, type = "scatter", mode = "lines", 
+                       x = ~x, y = ~upr, line = list(color = "transparent", 
+                                                     width = 1), fill = "tonexty", fillcolor = "rgba(0,100,80,0.2)", 
+                       hoverinfo = "skip", showlegend = FALSE)
+      t <- list(size = 12)
+      ct <- cor.test(x, y)
+      p <- signif(ct$p.value, digits = 2)
+      r <- signif(ct$estimate, digits = 2)
+      fig <- plotly::layout(fig, title = list(text = sprintf("R = %s; p-value = %s", 
+                                                             r, p), font = t))
+    }
+  }
+  if (!is.null(highlight)) {
+    fig <- add_trace(fig, x = df$x[df$highlight], y = df$y[df$highlight], 
+                     type = "scatter", mode = "markers", name = highlightName, 
+                     marker = list(size = 20, symbol = "circle-open", 
+                                   color = "black", line = list(width = 3)), hoverinfo = "none", 
+                     showlegend = FALSE)
+  }
+  if (is.list(rect)) {
+    rect <- lapply(rect, function(r1) {
+      if (any(!c("x0", "y0", "x1", "y1") %in% names(r1))) 
+        return(NULL)
+      list(type = "rect", fillcolor = "blue", line = list(color = "blue"), 
+           opacity = 0.1, x0 = r1["x0"], x1 = r1["x1"], 
+           xref = "x", y0 = r1["y0"], y1 = r1["y1"], yref = "y")
+    })
+  }
+
+  xlab <- gsub("\\|", " ", xlab)
+  xlab <- gsub("ttest", "", xlab)
+
+  ylab <- gsub("\\|", " ", ylab)
+  ylab <- gsub("ttest", "", ylab)
+
+  xlab <- sub("mean\\.diff", " log10 fold change", xlab)
+  ylab <- sub("log\\.fdr", " -log10 q-value", ylab)
+  ylab <- sub("log\\.pvalue", " -log10 p-value", ylab)
+
+  if (grepl("log10 fold change", xlab, ignore.case = TRUE)) {
+  xlab <- sub(" log10 fold change", "", xlab)
+  xlab <- paste0("log10 fold change ", "( ", xlab, " )")
+  xlab <- sub("_vs_", " vs ", xlab)
+  }
+
+
+  if (grepl("-log10 q-value", ylab, ignore.case = TRUE)) {
+  ylab <- "-log10 q-value "
+  }
+
+  if (grepl("-log10 p-value", ylab, ignore.case = TRUE)) {
+  ylab <- "-log10 p-value "
+  }
+  
+
+
+
+
+  fig <- plotly::layout(fig, xaxis = list(title = xlab), yaxis = list(title = ylab), 
+                        shapes = rect, legend = list(orientation = "h", xanchor = "left", 
+                                                     x = 0, y = 1, yanchor = "bottom"))
+  if (is.null(drawButtonId)) 
+    modeBarAdd <- NULL
+  else modeBarAdd <- list(drawButton(drawButtonId))
+  fig <- plotly::config(fig, toImageButtonOptions = list(format = "svg", 
+                                                         filename = "omicsViewerPlot", width = 700, height = 700), 
+                        modeBarButtonsToAdd = modeBarAdd)
+  return(list(fig = toWebGL(fig), data = df))
+}
+
+
+
+
+
+
+
+
+plotly_scatterOLD <- function(
   x, y, xlab = "", ylab = "ylab", color = "", shape = "", size = 10, tooltips=NULL, # shape = "circle", color = "defaultColor",
   regressionLine = FALSE, source = "scatterplotlysource", sizeRange = c(5, 15), 
   highlight = NULL, highlightName = "Highlighted", inSelection = NA,
